@@ -1,0 +1,59 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FinaTodo</title>
+<style>
+:root{--bg:#f5f6fa;--c:#fff;--t:#1d2433;--m:#6b7385;--p:#2f6fed;--g:#17a34a;--r:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#10131a;--c:#1a1f2b;--t:#eef1f7;--m:#98a0b3}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--t);padding:env(safe-area-inset-top) 0 70px}
+main{padding:14px;max-width:560px;margin:auto}.card{background:var(--c);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{margin:0 0 10px;font-size:17px}input,select,button{font:inherit;padding:10px;border-radius:10px;border:1px solid #8884;background:var(--c);color:var(--t);width:100%;margin-bottom:8px}
+button{background:var(--p);color:#fff;border:0;font-weight:600}.row{display:flex;gap:8px}.row>*{flex:1}
+.it{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #8883;gap:8px}
+.m{color:var(--m);font-size:13px}.in{color:var(--g)}.out{color:var(--r)}.x{width:auto;background:none;color:var(--m);margin:0;padding:4px 8px}
+.bar{height:8px;background:#8883;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--c);padding-bottom:env(safe-area-inset-bottom);border-top:1px solid #8883}
+nav button{background:none;color:var(--m);border:0;margin:0;border-radius:0}nav button.on{color:var(--p)}
+.big{font-size:26px;font-weight:700}.done{text-decoration:line-through;opacity:.5}
+</style></head><body><main id="app"></main>
+<nav><button data-t="f">💰 Finances</button><button data-t="b">🎯 Budgets</button><button data-t="k">✅ Tâches</button></nav>
+<script>
+let S={tx:[],todos:[],bud:{}},tab='f';
+try{S=Object.assign(S,JSON.parse(localStorage.getItem('ft')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('ft',JSON.stringify(S))}catch(e){}};
+const $=s=>document.querySelector(s),fmt=n=>Math.round(n).toLocaleString('fr-FR')+' Ar';
+const mk=()=>new Date().toISOString().slice(0,7);
+const LN=()=>window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.LocalNotifications;
+async function notify(id,title,body,at){
+ const ln=LN();
+ if(ln){try{await ln.requestPermissions();await ln.schedule({notifications:[{id,title,body,schedule:at?{at:new Date(at),allowWhileIdle:true}:undefined}]})}catch(e){}}
+ else if('Notification' in window){const p=await Notification.requestPermission();if(p==='granted'){const d=at?new Date(at)-Date.now():0;setTimeout(()=>new Notification(title,{body}),Math.max(d,0))}}
+}
+const unnotify=id=>{const ln=LN();if(ln)try{ln.cancel({notifications:[{id}]})}catch(e){}};
+const spent=c=>S.tx.filter(t=>t.type=='out'&&t.cat==c&&t.d.startsWith(mk())).reduce((a,t)=>a+t.amt,0);
+function addTx(){const amt=+$('#amt').value,cat=$('#cat').value.trim()||'Divers';if(!amt)return;
+ S.tx.unshift({id:Date.now(),type:$('#ty').value,amt,cat,note:$('#note').value,d:new Date().toISOString()});save();
+ const lim=S.bud[cat];if($('#ty').value=='out'&&lim){const s=spent(cat);
+  if(s>=lim)notify(Date.now()%2e9,'⚠️ Budget dépassé',cat+' : '+fmt(s)+' / '+fmt(lim));
+  else if(s>=lim*.8)notify(Date.now()%2e9,'Budget bientôt atteint',cat+' : '+Math.round(s/lim*100)+'% utilisé')}
+ render()}
+function addTodo(){const t=$('#tt').value.trim();if(!t)return;const at=$('#ta').value,id=Date.now()%2e9;
+ S.todos.unshift({id,t,at,ok:false});save();if(at)notify(id,'📌 Tâche',t,at);render()}
+function setBud(){const c=$('#bc').value.trim(),l=+$('#bl').value;if(!c||!l)return;S.bud[c]=l;save();render()}
+function exportJ(){const a=document.createElement('a');a.href='data:application/json,'+encodeURIComponent(JSON.stringify(S));a.download='finatodo-sauvegarde.json';a.click()}
+function render(){
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
+ let h='';
+ if(tab=='f'){const m=S.tx.filter(t=>t.d.startsWith(mk())),i=m.filter(t=>t.type=='in').reduce((a,t)=>a+t.amt,0),o=m.filter(t=>t.type=='out').reduce((a,t)=>a+t.amt,0);
+  h=`<div class=card><div class=m>Solde du mois</div><div class=big>${fmt(i-o)}</div><div class=m><span class=in>+${fmt(i)}</span> · <span class=out>−${fmt(o)}</span></div></div>
+  <div class=card><h2>Nouvelle opération</h2><div class=row><select id=ty><option value=out>Dépense</option><option value=in>Revenu</option></select><input id=amt type=number inputmode=numeric placeholder="Montant"></div>
+  <input id=cat list=cl placeholder="Catégorie (ex: Transport)"><datalist id=cl>${[...new Set(S.tx.map(t=>t.cat).concat(Object.keys(S.bud)))].map(c=>`<option>${c}</option>`).join('')}</datalist>
+  <input id=note placeholder="Note (facultatif)"><button onclick=addTx()>Ajouter</button></div>
+  <div class=card><h2>Historique</h2>${S.tx.slice(0,40).map(t=>`<div class=it><div>${t.cat}<div class=m>${t.note||''} ${new Date(t.d).toLocaleDateString('fr-FR')}</div></div><b class=${t.type}>${t.type=='in'?'+':'−'}${fmt(t.amt)}</b><button class=x onclick="S.tx=S.tx.filter(x=>x.id!=${t.id});save();render()">✕</button></div>`).join('')||'<div class=m>Aucune opération</div>'}</div>`}
+ if(tab=='b'){h=`<div class=card><h2>Budget mensuel par catégorie</h2><input id=bc placeholder="Catégorie"><input id=bl type=number inputmode=numeric placeholder="Plafond (Ar)"><button onclick=setBud()>Enregistrer</button><div class=m>Une notification vous alerte à 80 % et au dépassement.</div></div>
+  <div class=card>${Object.entries(S.bud).map(([c,l])=>{const s=spent(c),p=Math.min(100,s/l*100);return`<div class=it style="display:block"><div style="display:flex;justify-content:space-between"><b>${c}</b><span class=m>${fmt(s)} / ${fmt(l)}</span></div><div class=bar><i style="width:${p}%;background:${p>=100?'var(--r)':p>=80?'#f59e0b':'var(--g)'}"></i></div></div>`}).join('')||'<div class=m>Aucun budget défini</div>'}</div>
+  <div class=card><h2>Sauvegarde</h2><button onclick=exportJ()>Exporter mes données (JSON)</button></div>`}
+ if(tab=='k'){h=`<div class=card><h2>Nouvelle tâche</h2><input id=tt placeholder="À faire…"><input id=ta type=datetime-local><button onclick=addTodo()>Ajouter avec rappel</button></div>
+  <div class=card>${S.todos.map(t=>`<div class=it><div class="${t.ok?'done':''}" onclick="const x=S.todos.find(z=>z.id==${t.id});x.ok=!x.ok;if(x.ok)unnotify(x.id);save();render()">${t.ok?'☑':'☐'} ${t.t}<div class=m>${t.at?'🔔 '+new Date(t.at).toLocaleString('fr-FR'):''}</div></div><button class=x onclick="unnotify(${t.id});S.todos=S.todos.filter(x=>x.id!=${t.id});save();render()">✕</button></div>`).join('')||'<div class=m>Aucune tâche</div>'}</div>`}
+ $('#app').innerHTML=h}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});render();
+</script></body></html>
